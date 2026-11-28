@@ -30,8 +30,6 @@ def create_app():
     @app.route('/', methods=('GET', 'POST'))
     @app.route('/<station>', methods=('GET', 'POST'))
     def main(station=None):
-        tr = get_theory_roster()
-
         user_id = session.get('user_id')
         if user_id is None:
             return redirect(login_url())
@@ -49,7 +47,11 @@ def create_app():
             #         'website_msg': 'The controller ID seems to be incorrect.'
             #     }
             #     # may_control, msg = False, 'The controller ID seems to be incorrect.'
-            if rating:
+            if rating is None:
+                session.clear()
+                return redirect(login_url())
+            try:
+                tr = get_theory_roster()
                 solos = get_endorsements('solo')
                 t1 = get_endorsements('tier-1')
                 t2 = get_endorsements('tier-2')
@@ -65,6 +67,9 @@ def create_app():
                     'frequency': 'website'
                 }
                 out = check_connection(connection, datahub, solos, t1, t2, roster, tr, fams)
+            except (requests.RequestException, ValueError, KeyError, TypeError, IndexError):
+                app.logger.exception("Eligibility check failed due to unavailable or invalid upstream data")
+                return render_template('main.html', name=session.get('user_name'), error=True), 503
 
             is_ctr_sector = callsign.split('_')[-1] == 'CTR'
             fam_msg = is_ctr_sector and out['may_control']
@@ -89,21 +94,27 @@ def create_app():
         except ValueError:
             return jsonify({'error': 'user_id and rating must be integers'}), 400
 
-        tr = get_theory_roster()
-        solos = get_endorsements('solo')
-        t1 = get_endorsements('tier-1')
-        t2 = get_endorsements('tier-2')
-        roster = get_roster()
-        datahub = get_station_data()
-        connection = {
-            'cid': cid,
-            'callsign': station_name.upper(),
-            'name': '',
-            'rating': rating_int,
-            'facility': 5,
-            'frequency': 'website'
-        }
-        out = check_connection(connection, datahub, solos, t1, t2, roster, tr)
+        try:
+            tr = get_theory_roster()
+            solos = get_endorsements('solo')
+            t1 = get_endorsements('tier-1')
+            t2 = get_endorsements('tier-2')
+            roster = get_roster()
+            datahub = get_station_data()
+            connection = {
+                'cid': cid,
+                'callsign': station_name.upper(),
+                'name': '',
+                'rating': rating_int,
+                'facility': 5,
+                'frequency': 'website'
+            }
+            fams = get_fams()
+            out = check_connection(connection, datahub, solos, t1, t2, roster, tr, fams)
+        except (requests.RequestException, ValueError, KeyError, TypeError, IndexError):
+            app.logger.exception("API eligibility check failed due to unavailable or invalid upstream data")
+            return jsonify({'error': 'Eligibility service temporarily unavailable'}), 503
+
         return jsonify({
             'may_control': out['may_control'],
             'reason': out['website_msg'],
@@ -127,19 +138,24 @@ def create_app():
             'Content-Type': 'application/x-www-form-urlencoded',
             'Accept': 'application/json'
         }
-        response = requests.request("POST", auth_url, headers=headers, data=payload)
-        if response.status_code != 200:
-            return redirect(url_for('main'))
-        headers = {
-            'Accept': 'application/json',
-            'Authorization': f'Bearer {response.json()["access_token"]}'
-        }
-        response = requests.request("GET", f"{oauth_user}", headers=headers)
-        if response.status_code != 200:
-            return redirect(url_for('main'))
-        session['user_id'] = response.json()['data']['cid']
-        session['user_name'] = response.json()['data']['personal']['name_first']
-        session['rating'] = response.json()['data']['vatsim']['rating']['id']
+        try:
+            response = requests.request("POST", auth_url, headers=headers, data=payload, timeout=5)
+            response.raise_for_status()
+            token = response.json()["access_token"]
+            response = requests.request("GET", oauth_user, headers={
+                'Accept': 'application/json', 'Authorization': f'Bearer {token}'
+            }, timeout=5)
+            response.raise_for_status()
+            user = response.json()['data']
+            user_id = user['cid']
+            user_name = user['personal']['name_first']
+            rating = user['vatsim']['rating']['id']
+        except (requests.RequestException, ValueError, KeyError, TypeError):
+            app.logger.exception("Sign-in service unavailable or returned invalid data")
+            return render_template('unavailable.html'), 503
+        session['user_id'] = user_id
+        session['user_name'] = user_name
+        session['rating'] = rating
         return redirect(url_for('main'))
 
     @app.route('/logout')

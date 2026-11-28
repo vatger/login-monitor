@@ -26,6 +26,12 @@
             </button>
         </form>
 
+        {% if error %}
+        <div role="alert" class="mt-8 rounded-xl border border-warning-200 bg-warning-50 p-6 text-warning-800">
+            Eligibility checks are temporarily unavailable. Please try again later.
+        </div>
+        {% endif %}
+
         {% if out %}
         <div class="mt-10 pt-8 border-t border-secondary-200 dark:border-secondary-800 space-y-4">
 

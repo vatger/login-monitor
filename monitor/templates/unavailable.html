@@ -1,0 +1,6 @@
+{% extends 'base.html' %}
+{% block content %}
+<div role="alert" class="rounded-xl border border-warning-200 bg-warning-50 p-6 text-warning-800">
+    Sign-in is temporarily unavailable. Please <a class="underline" href="{{ url_for('main') }}">try again</a> later.
+</div>
+{% endblock %}

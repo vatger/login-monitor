@@ -4,6 +4,7 @@ from dotenv import load_dotenv
 import os
 
 from .helpers import split_compare
+from .upstream import get_json
 
 load_dotenv()
 
@@ -29,55 +30,44 @@ def get_theory_roster() -> list[int]:
     s1_header = {
         "Authorization": f"Token {roster_key}"
     }
-    response = requests.get(url, headers=s1_header)
-
-    if response.status_code == 200:
-        data = response.json()
-        return data.get("entries", [])
-    else:
-        print(f"Error: {response.status_code} - {response.text}")
-        return None
+    return get_json(url, headers=s1_header)["entries"]
 
 @cached(cache=TTLCache(maxsize=float('inf'), ttl=60*60))
 def get_station_data() -> list[dict]:
-    r = requests.get("https://raw.githubusercontent.com/VATGER-Nav/datahub/production/api/stations.json", headers=headers)
-    return r.json()
+    return get_json("https://raw.githubusercontent.com/VATGER-Nav/datahub/production/api/stations.json", headers=headers)
 
 
 @cached(cache=TTLCache(maxsize=float('inf'), ttl=60*60))
 def get_endorsements(type: str) -> list[dict]:
-    return requests.get(f'https://core.vateud.net/api/facility/endorsements/{type}', headers=eud_header).json()['data']
+    return get_json(f'https://core.vateud.net/api/facility/endorsements/{type}', headers=eud_header)['data']
 
 
 @cached(cache=TTLCache(maxsize=float('inf'), ttl=60*10))
 def get_logins() -> list[dict]:
-    r = requests.get(df_link, headers=headers).json()['data']
+    r = get_json(df_link, headers=headers)['data']
     connections = [x for x in r if (x['callsign'][:2] in ['ED', 'ET'] and x['callsign'][:4] != 'EDYY')]
     return connections
 
 
 @cached(cache=TTLCache(maxsize=float('inf'), ttl=60*60))
 def get_roster() -> list[dict]:
-    return requests.get(f'https://core.vateud.net/api/facility/roster', headers=eud_header).json()['data'][
+    return get_json(f'https://core.vateud.net/api/facility/roster', headers=eud_header)['data'][
         'controllers']
 
 
 @cached(cache=TTLCache(maxsize=1024, ttl=60*60))
 def get_rating(id: int) -> int:
-    return requests.get(f'https://api.vatsim.net/api/ratings/{id}/').json()['rating']
+    return get_json(f'https://api.vatsim.net/api/ratings/{id}/')['rating']
 
 
 def check_quiz_completion(course: dict, cid: int) -> bool:
     course_module_id = course['link'].split('id=')[-1]
     header = {"Authorization": f"Token {vatger_api_token}"}
-    r = requests.get(
+    r = get_json(
         f"{vatger_api_base}moodle/activity/{course_module_id}/user/{cid}/completion",
         headers=header,
-    ).json()
-    try:
-        return r["isoverallcomplete"]
-    except:
-        return False
+    )
+    return r["isoverallcomplete"]
 
 
 @cached(cache=TTLCache(maxsize=float('inf'), ttl=60*10))
@@ -88,7 +78,7 @@ def required_courses(callsign: str, cid: int) -> list[dict]:
     :param cid: Controller ID
     :return: Dict of required courses that have not been passed
     """
-    courses = requests.get('https://raw.githubusercontent.com/VATGER-ATD/required-courses/main/courses.json').json()
+    courses = get_json('https://raw.githubusercontent.com/VATGER-ATD/required-courses/main/courses.json')
     res = [course for course in courses if split_compare(callsign, course['station'])]
     if res:
         courses = res[0]['courses']
