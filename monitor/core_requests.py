@@ -12,7 +12,7 @@ api_key = os.getenv('CORE_API')
 df_link = os.getenv('DF_LINK')
 roster_key = os.getenv('ROSTER_KEY')
 
-vatger_api_base = os.getenv('VATGER_API_BASE')
+vatger_api_base = (os.getenv('VATGER_API_BASE') or 'http://vatsim-germany.org/api/').rstrip('/')
 vatger_api_token = os.getenv('VATGER_API_TOKEN')
 
 headers = {
@@ -60,14 +60,30 @@ def get_rating(id: int) -> int:
     return get_json(f'https://api.vatsim.net/api/ratings/{id}/')['rating']
 
 
-def check_quiz_completion(course: dict, cid: int) -> bool:
-    course_module_id = course['link'].split('id=')[-1]
+@cached(cache=TTLCache(maxsize=16384, ttl=60*60*5))
+def get_quiz_completion(course_module_id: str, cid: int) -> bool:
     header = {"Authorization": f"Token {vatger_api_token}"}
     r = get_json(
-        f"{vatger_api_base}moodle/activity/{course_module_id}/user/{cid}/completion",
+        f"{vatger_api_base}/moodle/activity/{course_module_id}/user/{cid}/completion",
         headers=header,
     )
-    return r["isoverallcomplete"]
+    completed = r["isoverallcomplete"]
+    if not isinstance(completed, bool):
+        raise ValueError('Invalid Moodle completion status')
+    return completed
+
+
+def check_quiz_completion(course: dict, cid: int) -> bool:
+    course_module_id = course['link'].split('id=')[-1]
+    return get_quiz_completion(course_module_id, cid)
+
+
+@cached(cache=TTLCache(maxsize=1, ttl=60*10))
+def get_course_requirements() -> list[dict]:
+    courses = get_json('https://raw.githubusercontent.com/VATGER-ATD/required-courses/main/courses.json')
+    if not isinstance(courses, list):
+        raise ValueError('Invalid course requirements')
+    return courses
 
 
 @cached(cache=TTLCache(maxsize=float('inf'), ttl=60*10))
@@ -78,7 +94,7 @@ def required_courses(callsign: str, cid: int) -> list[dict]:
     :param cid: Controller ID
     :return: Dict of required courses that have not been passed
     """
-    courses = get_json('https://raw.githubusercontent.com/VATGER-ATD/required-courses/main/courses.json')
+    courses = get_course_requirements()
     res = [course for course in courses if split_compare(callsign, course['station'])]
     if res:
         courses = res[0]['courses']

@@ -101,9 +101,8 @@ def check_connection(connection: dict, station_data: list[dict], solos: list[dic
 
     # Familiarisation check
     if safe_get(data, 'required_familiarisations'):
-        if safe_get(fams, connection['cid']):
-            if not check_user_familiarisations(fams[connection['cid']], data['required_familiarisations']):
-                return output_dict(False,
+        if not check_user_familiarisations(fams.get(connection['cid'], []), data['required_familiarisations']):
+            return output_dict(False,
                            f'Someone is controlling station {connection["callsign"]} without the required familiarisations.',
                            f'You cannot control {connection["callsign"]} as you need familiarisations {stringify_fams(data["required_familiarisations"])}.')
 

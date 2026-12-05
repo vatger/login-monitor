@@ -22,31 +22,13 @@ def string_multiple(fam: str) -> str:
 
 
 def stringify_fams(required_fams):
-    out = ""
-    for j in range(len(required_fams) - 1):
-        print(required_fams[j])
-        out += string_multiple(required_fams[j])
-        out += " OR "
-    out += string_multiple(required_fams[-1])
-    return out
+    return " AND ".join(string_multiple(fam) for fam in required_fams)
 
 
 def check_user_familiarisations(user_fams, required_fams):
     """
-    Checks if a user meets familiarisation requirements where list items
-    represent ALTERNATIVES (OR), and items separated by '+' represent JOINT requirements (AND).
+    All listed familiarisations and all components joined by '+' are required.
     """
-    user_fams_set = set(user_fams)
-
-    if not required_fams:
-        return True
-
-    for req in required_fams:
-        # Split by '+' to handle requirements where multiple fams are needed together (AND)
-        sub_reqs = [r.strip() for r in req.split("+")]
-
-        # If the user has ALL components for this specific option, they qualify
-        if all(sub in user_fams_set for sub in sub_reqs):
-            return True
-
-    return False
+    user_fams_set = {fam.upper() for fam in user_fams}
+    required = (part.strip().upper() for req in required_fams for part in req.split("+"))
+    return all(fam in user_fams_set for fam in required if fam)

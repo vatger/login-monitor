@@ -4,7 +4,9 @@ import requests
 from urllib.parse import quote_plus
 
 from flask import Flask, jsonify, render_template, request, session, redirect, url_for
-from .core_requests import get_endorsements, get_roster, get_logins, get_station_data, required_courses, get_theory_roster
+from .core_requests import (get_endorsements, get_roster, get_logins, get_station_data,
+                            required_courses, get_theory_roster, get_course_requirements,
+                            check_quiz_completion)
 from .monitor_login import check_connection
 from .ts_requests import get_fams
 from dotenv import load_dotenv
@@ -121,6 +123,50 @@ def create_app():
             'required_courses': out['required_courses'],
             'solo': out['solo']
         })
+
+    @app.route('/api/familiarisations', methods=('GET',))
+    def api_familiarisations():
+        if not api_token or not hmac.compare_digest(request.args.get('token', ''), api_token):
+            return jsonify({'error': 'invalid token'}), 401
+        try:
+            fams = get_fams()
+            records = [{'user_id': cid, 'sector': sector}
+                       for cid, sectors in fams.items() for sector in sectors]
+        except (requests.RequestException, ValueError, KeyError, TypeError, AttributeError):
+            app.logger.exception("Familiarisations service unavailable or returned invalid data")
+            return jsonify({'error': 'Familiarisations service temporarily unavailable'}), 503
+        return jsonify({'data': records})
+
+    @app.route('/api/rosters/<int:user_id>')
+    def api_rosters(user_id):
+        if not api_token or not hmac.compare_digest(request.args.get('token', ''), api_token):
+            return jsonify({'error': 'invalid token'}), 401
+        try:
+            roster = get_roster()
+            theory_roster = get_theory_roster()
+            if not isinstance(roster, list) or not isinstance(theory_roster, list):
+                raise ValueError('Invalid roster data')
+            return jsonify({'user_id': user_id, 'on_roster': user_id in roster,
+                            'on_s1_theory_roster': user_id in theory_roster})
+        except (requests.RequestException, ValueError, KeyError, TypeError, IndexError):
+            app.logger.exception('Roster service unavailable or returned invalid data')
+            return jsonify({'error': 'Roster service temporarily unavailable'}), 503
+
+    @app.route('/api/course-status/<int:user_id>')
+    def api_course_status(user_id):
+        if not api_token or not hmac.compare_digest(request.args.get('token', ''), api_token):
+            return jsonify({'error': 'invalid token'}), 401
+        try:
+            results = []
+            for entry in get_course_requirements():
+                missing = [course for course in entry['courses']
+                           if not check_quiz_completion(course, user_id)]
+                results.append({'station': entry['station'],
+                                'course_requirements_met': not missing})
+            return jsonify({'user_id': user_id, 'stations': results})
+        except (requests.RequestException, ValueError, KeyError, TypeError, IndexError):
+            app.logger.exception('Course status unavailable or returned invalid data')
+            return jsonify({'error': 'Course status temporarily unavailable'}), 503
 
     @app.route('/callback')
     def callback():

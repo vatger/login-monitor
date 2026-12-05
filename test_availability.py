@@ -9,6 +9,7 @@ os.environ.setdefault('OAUTH_CLIENT_ID', 'test-client')
 os.environ.setdefault('OAUTH_CLIENT_SECRET', 'test-secret')
 
 import monitor
+from monitor import core_requests
 
 
 class AvailabilityTests(unittest.TestCase):
@@ -33,6 +34,83 @@ class AvailabilityTests(unittest.TestCase):
             response = self.client.get('/api/check?token=secret&user_id=123&rating=3&station_name=EDDF_TWR')
         self.assertEqual(response.status_code, 503)
         self.assertNotIn('may_control', response.json)
+
+    @patch('monitor.core_requests.get_json', return_value={'isoverallcomplete': True})
+    def test_moodle_completion_uses_proxy_and_token(self, get_json):
+        core_requests.get_quiz_completion.cache_clear()
+        with patch.object(core_requests, 'vatger_api_base', 'http://vatsim-germany.org/api'), \
+             patch.object(core_requests, 'vatger_api_token', 'test-token'):
+            self.assertTrue(core_requests.check_quiz_completion({'link': 'https://moodle.example/mod/quiz/view.php?id=42'}, 123))
+        get_json.assert_called_once_with(
+            'http://vatsim-germany.org/api/moodle/activity/42/user/123/completion',
+            headers={'Authorization': 'Token test-token'},
+        )
+
+    @patch('monitor.get_fams', return_value={123: ['EDGG', 'EDMM'], 456: ['EDWW']})
+    def test_familiarisations_endpoint_returns_records(self, _):
+        with patch.object(monitor, 'api_token', 'secret'):
+            response = self.client.get('/api/familiarisations?token=secret')
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json['data'], [
+            {'user_id': 123, 'sector': 'EDGG'}, {'user_id': 123, 'sector': 'EDMM'},
+            {'user_id': 456, 'sector': 'EDWW'},
+        ])
+
+    @patch('monitor.get_fams')
+    def test_familiarisations_endpoint_requires_token(self, get_fams):
+        with patch.object(monitor, 'api_token', 'secret'):
+            self.assertEqual(self.client.get('/api/familiarisations?token=wrong').status_code, 401)
+        get_fams.assert_not_called()
+
+    @patch('monitor.get_fams', side_effect=requests.Timeout())
+    def test_familiarisations_endpoint_reports_outage(self, _):
+        with patch.object(monitor, 'api_token', 'secret'):
+            response = self.client.get('/api/familiarisations?token=secret')
+        self.assertEqual(response.status_code, 503)
+        self.assertNotIn('data', response.json)
+
+    @patch('monitor.get_theory_roster', return_value=[123])
+    @patch('monitor.get_roster', return_value=[123, 456])
+    def test_roster_memberships(self, _, __):
+        with patch.object(monitor, 'api_token', 'secret'):
+            response = self.client.get('/api/rosters/123?token=secret')
+            other = self.client.get('/api/rosters/456?token=secret')
+        self.assertEqual(response.json, {'user_id': 123, 'on_roster': True, 'on_s1_theory_roster': True})
+        self.assertEqual(other.json, {'user_id': 456, 'on_roster': True, 'on_s1_theory_roster': False})
+
+    @patch('monitor.get_roster', side_effect=requests.Timeout())
+    def test_roster_outage_is_not_absent_membership(self, _):
+        with patch.object(monitor, 'api_token', 'secret'):
+            response = self.client.get('/api/rosters/123?token=secret')
+        self.assertEqual(response.status_code, 503)
+        self.assertNotIn('on_roster', response.json)
+
+    @patch('monitor.check_quiz_completion', side_effect=lambda course, cid: course['name'] == 'Passed')
+    @patch('monitor.get_course_requirements', return_value=[
+        {'station': 'EDLW_TWR', 'courses': [{'name': 'Passed', 'link': 'x?id=1'}]},
+        {'station': 'EDDG_TWR', 'courses': [{'name': 'Missing', 'link': 'x?id=2'}]},
+    ])
+    def test_course_status_reports_complete_and_incomplete(self, _, __):
+        with patch.object(monitor, 'api_token', 'secret'):
+            response = self.client.get('/api/course-status/123?token=secret')
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json['stations'], [
+            {'station': 'EDLW_TWR', 'course_requirements_met': True},
+            {'station': 'EDDG_TWR', 'course_requirements_met': False},
+        ])
+
+    @patch('monitor.check_quiz_completion', side_effect=requests.Timeout())
+    @patch('monitor.get_course_requirements', return_value=[{'station': 'EDLW_TWR', 'courses': [{'name': 'Test'}]}])
+    def test_course_outage_returns_no_partial_results(self, _, __):
+        with patch.object(monitor, 'api_token', 'secret'):
+            response = self.client.get('/api/course-status/123?token=secret')
+        self.assertEqual(response.status_code, 503)
+        self.assertNotIn('stations', response.json)
+
+    def test_new_endpoints_require_token(self):
+        with patch.object(monitor, 'api_token', 'secret'):
+            for path in ['/api/rosters/123', '/api/course-status/123']:
+                self.assertEqual(self.client.get(path).status_code, 401)
 
     @patch('monitor.requests.request', side_effect=requests.Timeout())
     def test_sign_in_failure_is_readable(self, _):
