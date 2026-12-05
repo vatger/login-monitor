@@ -80,7 +80,7 @@ class AvailabilityTests(unittest.TestCase):
         with patch.object(monitor, 'api_token', 'secret'):
             response = self.client.get('/api/familiarisations/123?token=secret')
         self.assertEqual(response.status_code, 503)
-        self.assertNotIn('data', response.json)
+        self.assertEqual(response.json, {'error': 'Familiarisations service temporarily unavailable'})
 
     @patch('monitor.get_theory_roster', return_value=[123])
     @patch('monitor.get_roster', return_value=[123, 456])

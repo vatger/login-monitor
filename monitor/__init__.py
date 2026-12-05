@@ -107,6 +107,9 @@ def create_app():
             }
             fams = get_fams()
             out = check_connection(connection, datahub, solos, t1, t2, roster, tr, fams)
+        except requests.Timeout:
+            app.logger.exception("API eligibility check timed out")
+            return jsonify({'error': 'Eligibility service temporarily unavailable'}), 503
         except (requests.RequestException, ValueError, KeyError, TypeError, IndexError):
             app.logger.exception("API eligibility check failed due to unavailable or invalid upstream data")
             return jsonify({'error': 'Eligibility service temporarily unavailable'}), 503
@@ -126,6 +129,9 @@ def create_app():
             fams = get_fams()
             records = [{'user_id': user_id, 'sector': sector}
                        for sector in fams.get(user_id, [])]
+        except requests.Timeout:
+            app.logger.exception("Familiarisations service timed out")
+            return jsonify({'error': 'Familiarisations service temporarily unavailable'}), 503
         except (requests.RequestException, ValueError, KeyError, TypeError, AttributeError):
             app.logger.exception("Familiarisations service unavailable or returned invalid data")
             return jsonify({'error': 'Familiarisations service temporarily unavailable'}), 503
@@ -142,6 +148,9 @@ def create_app():
                 raise ValueError('Invalid roster data')
             return jsonify({'user_id': user_id, 'on_roster': user_id in roster,
                             'on_s1_theory_roster': user_id in theory_roster})
+        except requests.Timeout:
+            app.logger.exception('Roster service timed out')
+            return jsonify({'error': 'Roster service temporarily unavailable'}), 503
         except (requests.RequestException, ValueError, KeyError, TypeError, IndexError):
             app.logger.exception('Roster service unavailable or returned invalid data')
             return jsonify({'error': 'Roster service temporarily unavailable'}), 503
@@ -158,6 +167,9 @@ def create_app():
                 results.append({'station': entry['station'],
                                 'course_requirements_met': not missing})
             return jsonify({'user_id': user_id, 'stations': results})
+        except requests.Timeout:
+            app.logger.exception('Course status service timed out')
+            return jsonify({'error': 'Course status temporarily unavailable'}), 503
         except (requests.RequestException, ValueError, KeyError, TypeError, IndexError):
             app.logger.exception('Course status unavailable or returned invalid data')
             return jsonify({'error': 'Course status temporarily unavailable'}), 503

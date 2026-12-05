@@ -13,12 +13,14 @@ headers = {
 load_dotenv()
 
 fam_key = os.getenv('FAM_KEY')
+fam_url = os.getenv('FAM_API_URL') or 'http://docker.vatsim-germany.org:8017/api/familiarisations'
+fam_read_timeout = float(os.getenv('FAM_API_READ_TIMEOUT') or '15')
 
 
 @cached(cache=TTLCache(maxsize=float('inf'), ttl=60 * 60))
 def get_fams():
-    url = "http://docker.vatsim-germany.org:8017/api/familiarisations"
-    data = get_json(url, headers={"Authorization": f"Bearer {fam_key}"})["data"]
+    data = get_json(fam_url, headers={"Authorization": f"Bearer {fam_key}"},
+                    timeout=(5, fam_read_timeout))["data"]
     result = defaultdict(list)
     for item in data:
         result[item["vatsim_id"]].append(item["sector"])

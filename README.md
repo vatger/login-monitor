@@ -65,6 +65,12 @@ data is cached by CISI for up to one hour. This endpoint returns held
 familiarisations; station requirements and other eligibility restrictions must
 still be obtained separately.
 
+The upstream training service defaults to
+`http://docker.vatsim-germany.org:8017/api/familiarisations`. Set `FAM_API_URL`
+if its address differs in production. `FAM_API_READ_TIMEOUT` controls how long
+CISI waits for its response (15 seconds by default). A timeout still returns
+HTTP 503; verify the training service and network if it continues to occur.
+
 ### Roster membership
 
 `GET /api/rosters/1234567?token=...` returns membership for one CID:

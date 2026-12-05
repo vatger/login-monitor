@@ -21,4 +21,6 @@ services:
       - FLASK_SECRET_KEY
       - ROSTER_KEY
       - FAM_KEY
+      - FAM_API_URL
+      - FAM_API_READ_TIMEOUT
       - API_TOKEN
