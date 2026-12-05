@@ -24,21 +24,12 @@ an existing `VATGER_API_BASE` takes precedence over the default.
 1. Run `pip install -r requirements.txt`
 2. Run `flask --app monitor run`
 
+
 ## API
 
-`GET /api/check` allows other services to check whether a controller may staff a station.
-
-**Query parameters:**
-
-| Parameter      | Type   | Description                                  |
-| -------------- | ------ | --------------------------------------------- |
-| `token`        | string | Shared secret, must match `API_TOKEN`         |
-| `user_id`      | int    | Controller CID                                |
-| `rating`       | int    | Controller's VATSIM rating ID                 |
-| `station_name` | string | Station callsign, e.g. `EDDF_TWR`             |
-
-**Response:**
-
+`GET /api/check/1234567?token=TOKEN&station_name=EDDF_TWR` checks whether a
+controller may staff a station. CISI retrieves the controller's current rating
+from VATSIM:
 ```json
 {
   "may_control": true,
@@ -55,9 +46,9 @@ an existing `VATGER_API_BASE` takes precedence over the default.
 
 ### Familiarisations
 
-`GET /api/familiarisations?token=...` returns all controller familiarisations
+`GET /api/familiarisations/1234567?token=...` returns one controller's familiarisations
 using the same `API_TOKEN` as `/api/check`. The response contains one record
-per controller and sector, for example:
+per held sector, for example:
 
 ```json
 {
@@ -106,5 +97,5 @@ from the list is not a full eligibility decision; ratings, roster membership,
 endorsements and familiarisations are not checked here. If any required source
 or completion check fails, the whole request returns HTTP 503 without partial
 results. Course requirements are cached for up to ten minutes, and individual
-completion checks for up to five hours. A first request may need multiple upstream calls. Both new
-endpoints use the same `API_TOKEN` query parameter as `/api/check`.
+completion checks for up to five hours. A first request may need multiple
+upstream calls. All API endpoints use the same `API_TOKEN` query parameter.

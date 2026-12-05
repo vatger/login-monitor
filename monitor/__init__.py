@@ -6,7 +6,7 @@ from urllib.parse import quote_plus
 from flask import Flask, jsonify, render_template, request, session, redirect, url_for
 from .core_requests import (get_endorsements, get_roster, get_logins, get_station_data,
                             required_courses, get_theory_roster, get_course_requirements,
-                            check_quiz_completion)
+                            check_quiz_completion, get_rating)
 from .monitor_login import check_connection
 from .ts_requests import get_fams
 from dotenv import load_dotenv
@@ -80,34 +80,28 @@ def create_app():
         else:
             return render_template('main.html', request=request, name=session.get('user_name'))
 
-    @app.route('/api/check', methods=('GET',))
-    def api_check():
+    @app.route('/api/check/<int:user_id>', methods=('GET',))
+    def api_check(user_id):
         if not api_token or not hmac.compare_digest(request.args.get('token', ''), api_token):
             return jsonify({'error': 'invalid token'}), 401
 
-        user_id = request.args.get('user_id')
-        rating = request.args.get('rating')
         station_name = request.args.get('station_name')
-        if not user_id or not rating or not station_name:
-            return jsonify({'error': 'user_id, rating and station_name are required'}), 400
-        try:
-            cid = int(user_id)
-            rating_int = int(rating)
-        except ValueError:
-            return jsonify({'error': 'user_id and rating must be integers'}), 400
+        if not station_name:
+            return jsonify({'error': 'station_name is required'}), 400
 
         try:
             tr = get_theory_roster()
+            rating = get_rating(user_id)
             solos = get_endorsements('solo')
             t1 = get_endorsements('tier-1')
             t2 = get_endorsements('tier-2')
             roster = get_roster()
             datahub = get_station_data()
             connection = {
-                'cid': cid,
+                'cid': user_id,
                 'callsign': station_name.upper(),
                 'name': '',
-                'rating': rating_int,
+                'rating': rating,
                 'facility': 5,
                 'frequency': 'website'
             }
@@ -124,14 +118,14 @@ def create_app():
             'solo': out['solo']
         })
 
-    @app.route('/api/familiarisations', methods=('GET',))
-    def api_familiarisations():
+    @app.route('/api/familiarisations/<int:user_id>', methods=('GET',))
+    def api_familiarisations(user_id):
         if not api_token or not hmac.compare_digest(request.args.get('token', ''), api_token):
             return jsonify({'error': 'invalid token'}), 401
         try:
             fams = get_fams()
-            records = [{'user_id': cid, 'sector': sector}
-                       for cid, sectors in fams.items() for sector in sectors]
+            records = [{'user_id': user_id, 'sector': sector}
+                       for sector in fams.get(user_id, [])]
         except (requests.RequestException, ValueError, KeyError, TypeError, AttributeError):
             app.logger.exception("Familiarisations service unavailable or returned invalid data")
             return jsonify({'error': 'Familiarisations service temporarily unavailable'}), 503

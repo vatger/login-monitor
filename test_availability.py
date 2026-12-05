@@ -31,9 +31,23 @@ class AvailabilityTests(unittest.TestCase):
     @patch('monitor.get_theory_roster', side_effect=requests.ConnectionError())
     def test_api_reports_unavailable_without_eligibility_result(self, _):
         with patch.object(monitor, 'api_token', 'secret'):
-            response = self.client.get('/api/check?token=secret&user_id=123&rating=3&station_name=EDDF_TWR')
+            response = self.client.get('/api/check/123?token=secret&station_name=EDDF_TWR')
         self.assertEqual(response.status_code, 503)
         self.assertNotIn('may_control', response.json)
+
+    @patch('monitor.get_rating', return_value=5)
+    @patch('monitor.get_theory_roster', return_value=[])
+    @patch('monitor.get_endorsements', return_value=[])
+    @patch('monitor.get_roster', return_value=[123])
+    @patch('monitor.get_station_data', return_value=[{'logon': 'EDDF_TWR'}])
+    @patch('monitor.get_fams', return_value={})
+    @patch('monitor.monitor_login.required_courses', return_value=[])
+    def test_api_looks_up_rating_from_cid(self, _, __, ___, ____, _____, ______, get_rating):
+        with patch.object(monitor, 'api_token', 'secret'):
+            response = self.client.get('/api/check/123?token=secret&station_name=EDDF_TWR')
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.json['may_control'])
+        get_rating.assert_called_once_with(123)
 
     @patch('monitor.core_requests.get_json', return_value={'isoverallcomplete': True})
     def test_moodle_completion_uses_proxy_and_token(self, get_json):
@@ -49,23 +63,22 @@ class AvailabilityTests(unittest.TestCase):
     @patch('monitor.get_fams', return_value={123: ['EDGG', 'EDMM'], 456: ['EDWW']})
     def test_familiarisations_endpoint_returns_records(self, _):
         with patch.object(monitor, 'api_token', 'secret'):
-            response = self.client.get('/api/familiarisations?token=secret')
+            response = self.client.get('/api/familiarisations/123?token=secret')
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json['data'], [
             {'user_id': 123, 'sector': 'EDGG'}, {'user_id': 123, 'sector': 'EDMM'},
-            {'user_id': 456, 'sector': 'EDWW'},
         ])
 
     @patch('monitor.get_fams')
     def test_familiarisations_endpoint_requires_token(self, get_fams):
         with patch.object(monitor, 'api_token', 'secret'):
-            self.assertEqual(self.client.get('/api/familiarisations?token=wrong').status_code, 401)
+            self.assertEqual(self.client.get('/api/familiarisations/123?token=wrong').status_code, 401)
         get_fams.assert_not_called()
 
     @patch('monitor.get_fams', side_effect=requests.Timeout())
     def test_familiarisations_endpoint_reports_outage(self, _):
         with patch.object(monitor, 'api_token', 'secret'):
-            response = self.client.get('/api/familiarisations?token=secret')
+            response = self.client.get('/api/familiarisations/123?token=secret')
         self.assertEqual(response.status_code, 503)
         self.assertNotIn('data', response.json)
 

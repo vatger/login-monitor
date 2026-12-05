@@ -57,7 +57,10 @@ def get_roster() -> list[dict]:
 
 @cached(cache=TTLCache(maxsize=1024, ttl=60*60))
 def get_rating(id: int) -> int:
-    return get_json(f'https://api.vatsim.net/api/ratings/{id}/')['rating']
+    rating = get_json(f'https://api.vatsim.net/v2/members/{id}/')['rating']
+    if not isinstance(rating, int) or isinstance(rating, bool):
+        raise ValueError('Invalid VATSIM rating')
+    return rating
 
 
 @cached(cache=TTLCache(maxsize=16384, ttl=60*60*5))
