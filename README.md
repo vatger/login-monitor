@@ -67,9 +67,13 @@ still be obtained separately.
 
 The upstream training service defaults to
 `http://docker.vatsim-germany.org:8017/api/familiarisations`. Set `FAM_API_URL`
-if its address differs in production. `FAM_API_READ_TIMEOUT` controls how long
-CISI waits for its response (15 seconds by default). A timeout still returns
-HTTP 503; verify the training service and network if it continues to occur.
+if its address differs in production. CISI uses a 5-second connection timeout
+and no read timeout for this service. A background worker refreshes
+familiarisations every hour by default (`FAM_API_REFRESH_INTERVAL`)
+and keeps the last successful snapshot if an update times out. API requests read
+that snapshot immediately instead of waiting for the training service. Before
+the first successful refresh, familiarisation endpoints return their existing
+HTTP 503 error response. Each application process runs its own refresh worker.
 
 ### Roster membership
 

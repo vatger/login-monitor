@@ -8,7 +8,7 @@ from .core_requests import (get_endorsements, get_roster, get_logins, get_statio
                             required_courses, get_theory_roster, get_course_requirements,
                             check_quiz_completion, get_rating)
 from .monitor_login import check_connection
-from .ts_requests import get_fams
+from .ts_requests import get_fams, start_fam_refresh
 from dotenv import load_dotenv
 
 
@@ -29,6 +29,7 @@ def login_url():
 def create_app():
     app = Flask(__name__, instance_relative_config=True)
     app.secret_key = os.environ['FLASK_SECRET_KEY']
+    start_fam_refresh(app)
     @app.route('/', methods=('GET', 'POST'))
     @app.route('/<station>', methods=('GET', 'POST'))
     def main(station=None):
@@ -60,6 +61,8 @@ def create_app():
                 roster = get_roster()
                 datahub = get_station_data()
                 fams = get_fams()
+                if fams is None:
+                    return render_template('main.html', name=session.get('user_name'), error=True), 503
                 connection = {
                     'cid': cid,
                     'callsign': callsign,
@@ -97,6 +100,9 @@ def create_app():
             t2 = get_endorsements('tier-2')
             roster = get_roster()
             datahub = get_station_data()
+            fams = get_fams()
+            if fams is None:
+                return jsonify({'error': 'Eligibility service temporarily unavailable'}), 503
             connection = {
                 'cid': user_id,
                 'callsign': station_name.upper(),
@@ -105,7 +111,6 @@ def create_app():
                 'facility': 5,
                 'frequency': 'website'
             }
-            fams = get_fams()
             out = check_connection(connection, datahub, solos, t1, t2, roster, tr, fams)
         except requests.Timeout:
             app.logger.exception("API eligibility check timed out")
@@ -125,8 +130,10 @@ def create_app():
     def api_familiarisations(user_id):
         if not api_token or not hmac.compare_digest(request.args.get('token', ''), api_token):
             return jsonify({'error': 'invalid token'}), 401
+        fams = get_fams()
+        if fams is None:
+            return jsonify({'error': 'Familiarisations service temporarily unavailable'}), 503
         try:
-            fams = get_fams()
             records = [{'user_id': user_id, 'sector': sector}
                        for sector in fams.get(user_id, [])]
         except requests.Timeout:
